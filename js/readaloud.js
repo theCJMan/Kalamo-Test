@@ -1,0 +1,412 @@
+// Read aloud on Desktop & Mobile PWA:
+//   - Phase 1: Offline language auto-detection (WASM/JS) + smart device/computer voice selection + missing-voice notice
+//   - Phase 2: Multi-provider AI Read Aloud (OpenRouter, OpenAI direct, Google Gemini direct) with language guidance
+//   - Phase 3: Offline downloadable ONNX/VITS voice packs (singleton eSpeak-NG WASM, 2-chunk look-ahead, Loading indicator)
+//   - Language Picker popup on Read Aloud (Offline downloaded packs + English; AI up to 5 chosen languages + English)
+import { h, toast, confirmSheet, sheet } from './util.js';
+import { plainText, pieces } from './speech_text.js';
+import { detectLanguage, pickSystemVoice, buildReadAloudLangChoices } from './lang_detect.js';
+import { speakAiDirect, AI_SPEAK_PER_MINUTE } from './tts_ai.js';
+import { synthesizeVoicePackChunk, playPcmSamples, listInstalledPacks } from './voice_packs.js';
+import {
+  kvGet, getProviderKey, readAloudMode, readVoice, speakModel, aiVoice,
+  aiReadLangs, readRate, offlineVoice, speechLang, spellLang,
+} from './settings.js';
+import { isDesktopViewport } from './desktop_shell.js';
+import { money } from './ai.js';
+
+export { plainText, pieces };
+
+const synth = () => (typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null);
+const warnedMissingLang = new Set();
+
+function voices() {
+  const s = synth();
+  if (!s) return Promise.resolve([]);
+  const now = s.getVoices();
+  if (now.length) return Promise.resolve(now);
+  return new Promise((res) => {
+    const t = setTimeout(() => res(s.getVoices()), 1200);
+    s.addEventListener('voiceschanged', () => { clearTimeout(t); res(s.getVoices()); }, { once: true });
+  });
+}
+
+function parseRate() {
+  const n = parseFloat(readRate());
+  return Number.isFinite(n) && n > 0 ? Math.max(0.5, Math.min(2.0, n)) : 1.0;
+}
+
+let reading = null;
+let readSeq = 0;
+export const isReading = () => !!reading;
+export function stopReading() {
+  readSeq++;
+  if (reading) reading.stop();
+}
+
+/** Split text with a smaller first chunk (~90 chars) for fast startup, then ~140-char chunks. */
+function splitFastChunks(text) {
+  const firstBatch = pieces(text, 90);
+  if (firstBatch.length <= 1) return firstBatch;
+  const head = firstBatch[0];
+  const restText = text.slice(head.length).trim();
+  return restText ? [head, ...pieces(restText, 140)] : [head];
+}
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 35)));
+
+/** Popup asking which language to read aloud in. Centered modal on Desktop (matching LDA), sheet on Phone. */
+function pickReadLanguage(choices) {
+  if (isDesktopViewport()) {
+    return new Promise((resolve) => {
+      let picked = null;
+      let done = false;
+      const close = () => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('keydown', onKey);
+        backdrop.remove();
+        setTimeout(() => resolve(picked), 60);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); close(); }
+      };
+      const modal = h('div', { class: 'desk-lang-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Read aloud language' },
+        h('div', { class: 'desk-lang-head' },
+          h('h3', {}, 'Read aloud in which language?'),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, '✕')),
+        h('div', { class: 'desk-lang-list' },
+          ...choices.map((c) => h('button', {
+            type: 'button',
+            class: 'desk-lang-choice',
+            onclick: () => { picked = c; close(); },
+          }, h('strong', {}, c.name), h('small', {}, c.sub || '')))));
+      const backdrop = h('div', {
+        class: 'desk-lang-backdrop',
+        onclick: (e) => { if (e.target === backdrop) close(); },
+      }, modal);
+      document.body.append(backdrop);
+      window.addEventListener('keydown', onKey);
+      modal.querySelector('.desk-lang-choice')?.focus();
+    });
+  }
+  return new Promise((resolve) => {
+    let picked = null;
+    const body = h('div', { class: 'list' },
+      ...choices.map((c) => h('button', {
+        type: 'button',
+        class: 'item',
+        onclick: () => { picked = c; s.close('picked'); },
+      }, h('div', { class: 't' }, h('b', {}, c.name), h('span', {}, c.sub || '')))));
+    const s = sheet({
+      title: 'Read aloud in which language?',
+      body,
+      onClose: () => {
+        // Wait for the sheet's slide-down animation to clear before heavy WASM/ONNX starts
+        setTimeout(() => resolve(picked), 240);
+      },
+    });
+  });
+}
+
+/** Read Markdown aloud. opts: { title, mode, skipLangPicker, onEnd } */
+export async function readAloud(md, { title = 'Text', mode, skipLangPicker = false, onEnd = null } = {}) {
+  stopReading();
+  const seq = readSeq;
+  const initialText = plainText(md);
+  if (!initialText) { toast('There is no text to read.'); onEnd?.(false); return; }
+  const fallbackLang = speechLang() || spellLang() || kvGet('spell_lang', '') || navigator.language || 'en-ZA';
+  let detected = detectLanguage(initialText, fallbackLang);
+  let chosenMode = mode || readAloudMode();
+  let preferredPackId = offlineVoice();
+
+  if (!skipLangPicker && (chosenMode === 'offline' || chosenMode === 'ai')) {
+    const choices = buildReadAloudLangChoices({
+      mode: chosenMode,
+      installedPacks: listInstalledPacks(),
+      aiPickedCodes: aiReadLangs(),
+    });
+    if (choices.length >= 2) {
+      const picked = await pickReadLanguage(choices);
+      if (!picked || seq !== readSeq) { onEnd?.(false); return; }
+      detected = { lang: picked.code, bcp47: picked.bcp47, name: picked.name, confidence: 1, source: 'user' };
+      if (picked.packId) preferredPackId = picked.packId;
+      if (picked.useDeviceFallback) chosenMode = 'browser';
+    } else if (choices.length === 1 && chosenMode === 'offline' && choices[0].useDeviceFallback) {
+      detected = { lang: 'en', bcp47: 'en-ZA', name: 'English', confidence: 1, source: 'user' };
+      chosenMode = 'browser';
+    }
+  }
+
+  // Re-render Markdown -> spoken text using the final chosen/detected language (localizes Math/Science for Afrikaans!)
+  const text = plainText(md, detected?.lang || '');
+  if (chosenMode === 'ai') return aiRead(text, title, detected, onEnd, seq);
+  if (chosenMode === 'offline') return offlinePackRead(text, title, detected, preferredPackId, onEnd, seq);
+  return deviceRead(text, title, detected, onEnd, seq);
+}
+
+async function deviceRead(text, title, detected, onEnd, seq) {
+  const desk = isDesktopViewport();
+  const devLabel = desk ? 'computer' : 'phone';
+  const voiceTag = desk ? 'Computer voice' : 'Phone voice';
+  const settingsPath = desk ? 'Settings → Language → Read aloud' : 'Settings → Writing and language';
+
+  const s = synth();
+  if (!s) {
+    toast(`This ${devLabel} cannot read aloud with built-in voices. Choose AI voice or an Offline voice pack in ${settingsPath}.`, 'error');
+    onEnd?.(false);
+    return;
+  }
+  const all = await voices();
+  if (seq !== readSeq) { onEnd?.(false); return; }
+  const { voice, matched } = pickSystemVoice(all, detected, readVoice());
+  if (!matched && detected?.name && !warnedMissingLang.has(detected.lang)) {
+    warnedMissingLang.add(detected.lang);
+    toast(`No ${detected.name} voice is installed on this ${devLabel} — using the default voice. Switch to AI voice or an Offline voice pack in ${settingsPath} for natural ${detected.name}.`, 'info', 8500);
+  }
+  const list = pieces(text, desk ? 220 : 180);
+  const rate = parseRate();
+  let i = 0, cur = 0, stopped = false, paused = false, live = null;
+  const label = h('span', { class: 'ra-text' });
+  const pauseBtn = h('button', { type: 'button', class: 'btn small ra-pause', onclick: () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Continue' : 'Pause';
+    if (desk) {
+      if (paused) s.pause();
+      else {
+        s.resume();
+        setTimeout(() => { if (!stopped && !paused && !s.speaking) { i = cur; next(); } }, 150);
+      }
+    } else {
+      // phones do not resume a paused voice reliably (Android): Pause stops it, Continue reads the current piece again
+      if (paused) { live = null; s.cancel(); }
+      else { i = cur; next(); }
+    }
+  } }, 'Pause');
+  const strip = h('div', { class: 'read-strip', role: 'status' }, label, pauseBtn,
+    h('button', { type: 'button', class: 'btn small ra-stop', onclick: () => R.stop() }, 'Stop'));
+  document.body.append(strip);
+  const R = { stop() { stopped = true; live = null; s.cancel(); end(false); } };
+  reading = R;
+  function end(finished) {
+    if (reading === R) {
+      reading = null;
+      strip.remove();
+      onEnd?.(!!finished);
+    }
+  }
+  const voiceDesc = voice ? voice.name : `default (no ${detected?.name || 'matching'} voice)`;
+  const langTag = detected?.name ? ` · ${detected.name}` : '';
+  function next() {
+    if (stopped || paused) return;
+    if (i >= list.length) { end(true); return; }
+    cur = i;
+    label.textContent = desk
+      ? `Reading "${title}" (${i + 1} of ${list.length}, ${voiceDesc}${langTag})`
+      : `${voiceTag} (${voiceDesc}) · ${i + 1}/${list.length}`;
+    const u = new SpeechSynthesisUtterance(list[i++]);
+    live = u;
+    if (voice) { try { u.voice = voice; } catch (e) { /* the default voice reads */ } }
+    u.lang = voice?.lang || detected?.bcp47 || 'en-ZA';
+    u.rate = rate;
+    u.onend = () => { if (live === u) next(); };
+    u.onerror = (e) => {
+      if (live !== u) return;
+      if (e.error !== 'interrupted' && e.error !== 'canceled') {
+        toast('Reading aloud stopped: ' + e.error, 'error');
+        end(false);
+      }
+    };
+    s.speak(u);
+  }
+  s.cancel();
+  next();
+}
+
+async function offlinePackRead(text, title, detected, preferredPackId = offlineVoice(), onEnd = null, seq = readSeq) {
+  const desk = isDesktopViewport();
+  const devLabel = desk ? 'computer' : 'phone';
+  const list = splitFastChunks(text);
+  const rate = parseRate();
+  let stopped = false, paused = false, curNode = null;
+  const ctrl = new AbortController();
+  const spin = h('span', { class: 'ra-spin', 'aria-hidden': 'true' });
+  const label = h('span', { class: 'ra-text' }, `Loading offline voice (${detected?.name || 'Auto'})…`);
+  const pauseBtn = h('button', { type: 'button', class: 'btn small ra-pause', onclick: async () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Continue' : 'Pause';
+    if (curNode?.ac) { if (paused) await curNode.ac.suspend(); else await curNode.ac.resume(); }
+  } }, 'Pause');
+  const strip = h('div', { class: 'read-strip', role: 'status' }, spin, label, pauseBtn,
+    h('button', { type: 'button', class: 'btn small ra-stop', onclick: () => R.stop() }, 'Stop'));
+  document.body.append(strip);
+  const R = { stop() { stopped = true; ctrl.abort(); end(false); } };
+  reading = R;
+  function end(finished) {
+    if (reading === R) {
+      reading = null;
+      strip.remove();
+      onEnd?.(!!finished);
+    }
+  }
+
+  // Let the browser paint the loading spinner BEFORE starting heavy WASM/ONNX work
+  await nextFrame();
+  if (stopped || seq !== readSeq) return;
+
+  let packLabel = detected?.name || 'Offline';
+  const synthOpts = () => ({
+    detected,
+    preferredPackId,
+    rate,
+    onPack: (p) => { packLabel = p.name; },
+    signal: ctrl.signal,
+  });
+
+  // 2-chunk look-ahead synthesis queue: keeps synthesizing ahead while audio plays!
+  const queue = new Map();
+  let nextToQueue = 0;
+  let synthChain = Promise.resolve();
+  const enqueue = () => {
+    while (nextToQueue < list.length && queue.size < 2 && !stopped) {
+      const idx = nextToQueue++;
+      const p = synthChain.then(() => (stopped
+        ? { ok: false, reason: 'aborted' }
+        : synthesizeVoicePackChunk(list[idx], synthOpts()).catch((e) => ({ ok: false, reason: e.message }))));
+      synthChain = p.then(() => {}, () => {});
+      queue.set(idx, p);
+    }
+  };
+  enqueue();
+
+  for (let i = 0; i < list.length && !stopped; i++) {
+    spin.hidden = false;
+    label.textContent = i === 0 ? `Loading offline voice (${packLabel})…` : `Preparing ${i + 1}/${list.length} (${packLabel})…`;
+    const p = queue.get(i);
+    queue.delete(i);
+    let res;
+    try {
+      res = await p;
+    } catch (e) {
+      if (stopped) return;
+      toast(`Offline voice failed (${e.message}). Falling back to the ${devLabel}'s voice.`, 'error', 7000);
+      end(false);
+      return deviceRead(text, title, detected, onEnd, seq);
+    }
+    if (!res?.ok) {
+      if (stopped || res?.reason === 'aborted') return;
+      toast(`${res?.reason || 'Offline voice error'} Falling back to the ${devLabel}'s voice.`, 'error', 7000);
+      end(false);
+      return deviceRead(text, title, detected, onEnd, seq);
+    }
+    // Refill look-ahead buffer BEFORE playing current chunk
+    enqueue();
+    spin.hidden = true;
+    label.textContent = `Offline (${packLabel}) · ${i + 1}/${list.length}`;
+    await playPcmSamples(res.samples, res.sampleRate, { onAudioNode: (n) => { curNode = n; }, signal: ctrl.signal });
+  }
+  if (!stopped) end(true);
+}
+
+async function aiRead(text, title, detected, onEnd = null, seq = readSeq) {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const est = (words / 150) * AI_SPEAK_PER_MINUTE;
+  if (est > 0.05) {
+    const ok = await confirmSheet('Read this aloud with AI voice?',
+      `About ${words.toLocaleString()} words (roughly ${Math.max(1, Math.round(words / 150))} min of speech, about ${money(est)}).`,
+      { ok: 'Read aloud' });
+    if (!ok || seq !== readSeq) { onEnd?.(false); return; }
+  }
+
+  const list = pieces(text, 1200);
+  const ac = new AudioContext({ sampleRate: 24000 });
+  let at = ac.currentTime + 0.15, stopped = false, paused = false, cost = 0, lastSrc = null;
+  const ctrl = new AbortController();
+  const spin = h('span', { class: 'ra-spin', 'aria-hidden': 'true' });
+  const label = h('span', { class: 'ra-text' }, `Loading AI voice (${detected?.name || 'Auto'})…`);
+  const pauseBtn = h('button', { type: 'button', class: 'btn small ra-pause', onclick: async () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Continue' : 'Pause';
+    if (paused) await ac.suspend(); else await ac.resume();
+  } }, 'Pause');
+  const strip = h('div', { class: 'read-strip', role: 'status' }, spin, label, pauseBtn,
+    h('button', { type: 'button', class: 'btn small ra-stop', onclick: () => R.stop() }, 'Stop'));
+  document.body.append(strip);
+  const R = {
+    stop() {
+      stopped = true;
+      ctrl.abort();
+      ac.close().catch(() => {});
+      end(false);
+    },
+  };
+  reading = R;
+  function end(finished) {
+    if (reading === R) {
+      reading = null;
+      strip.remove();
+      onEnd?.(!!finished);
+    }
+  }
+
+  const testBase = typeof globalThis !== 'undefined' ? globalThis.__KALAMO_PROVIDER_BASE__ : null;
+  const bases = testBase ? {
+    openrouter: `${String(testBase).replace(/\/+$/, '')}/openrouter`,
+    openai: `${String(testBase).replace(/\/+$/, '')}/openai`,
+    google: `${String(testBase).replace(/\/+$/, '')}/google`,
+  } : {};
+
+  for (let i = 0; i < list.length && !stopped; i++) {
+    spin.hidden = false;
+    label.textContent = i === 0
+      ? `Loading AI voice (${detected?.name || 'Auto'})…`
+      : `Loading AI voice (${detected?.name || 'Auto'}) · ${i + 1}/${list.length}${cost > 0 ? ` · ${money(cost)}` : ''}…`;
+    await nextFrame();
+    if (stopped) break;
+    try {
+      const res = await speakAiDirect({
+        text: list[i],
+        model: speakModel(),
+        voice: aiVoice(),
+        detected,
+        getKeyFn: (pid) => getProviderKey(pid),
+        bases,
+        signal: ctrl.signal,
+        onPcm: (samples, sampleRate) => {
+          if (stopped) return;
+          spin.hidden = true;
+          label.textContent = `AI voice (${detected?.name || 'Auto'}) · ${i + 1}/${list.length}${cost > 0 ? ` · ${money(cost)}` : ''}`;
+          const buf = ac.createBuffer(1, samples.length, sampleRate || 24000);
+          buf.getChannelData(0).set(samples);
+          const src = ac.createBufferSource();
+          src.buffer = buf;
+          src.connect(ac.destination);
+          at = Math.max(at, ac.currentTime + 0.05);
+          src.start(at);
+          at += buf.duration;
+          lastSrc = src;
+        },
+      });
+      if (res?.cost != null) cost += res.cost;
+    } catch (e) {
+      if (stopped || e.name === 'AbortError') return;
+      toast(`AI voice stopped: ${e.message}`, 'error', 8500);
+      ac.close().catch(() => {});
+      end(false);
+      return;
+    }
+    while (!stopped && at - ac.currentTime > 20) {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+  if (stopped) return;
+  if (lastSrc) {
+    await new Promise((r) => {
+      lastSrc.onended = r;
+      setTimeout(r, Math.max(0, (at - ac.currentTime) * 1000) + 500);
+    });
+  }
+  ac.close().catch(() => {});
+  if (cost > 0) toast(`Read aloud with AI voice (${money(cost)}).`);
+  end(true);
+}

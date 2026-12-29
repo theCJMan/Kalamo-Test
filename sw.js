@@ -1,0 +1,468 @@
+// Kalamo Bhala mobile: keeps the app on the phone so it opens without internet. Version 1.13.69-dev-ed82cca5.
+// The writing itself is never here (it is in IndexedDB); this only caches the app's own files.
+const CACHE = 'kalamo-mobile-1.13.69-dev-ed82cca5';
+const IS_DEV = CACHE.includes('-dev-');
+const FILES = [
+ "./",
+ "ai-data.json",
+ "app.css",
+ "data/voices.json",
+ "desk_projects.css",
+ "desk_settings.css",
+ "desk_writing.css",
+ "examples.json",
+ "icons/kalamo-256.png",
+ "icons/kalamo-512.png",
+ "index.html",
+ "js/ai.js",
+ "js/ai_common.js",
+ "js/ai_dialogs.js",
+ "js/aipicture_dlg.js",
+ "js/auth_gate.js",
+ "js/backup_zip.js",
+ "js/binder.js",
+ "js/camera.js",
+ "js/chat.js",
+ "js/chat_pictures.js",
+ "js/chat_store.js",
+ "js/cloud.js",
+ "js/config.js",
+ "js/desktop_shell.js",
+ "js/dictate.js",
+ "js/dictate_prose.js",
+ "js/draw.js",
+ "js/drawio.js",
+ "js/drive.js",
+ "js/dropbox.js",
+ "js/elements.js",
+ "js/entitlement.js",
+ "js/export_docx.js",
+ "js/export_epub.js",
+ "js/export_odt.js",
+ "js/findbar.js",
+ "js/fontpick.js",
+ "js/fonts_core.js",
+ "js/footnotes.js",
+ "js/gallery.js",
+ "js/history.js",
+ "js/imports.js",
+ "js/insert.js",
+ "js/jobprompts.js",
+ "js/lang_detect.js",
+ "js/libraries.js",
+ "js/library.js",
+ "js/links.js",
+ "js/local_helper.js",
+ "js/localfs.js",
+ "js/main.js",
+ "js/mask_core.js",
+ "js/math_bar.js",
+ "js/mathguide.js",
+ "js/mathvoice.js",
+ "js/mentions.js",
+ "js/mentions_core.js",
+ "js/milestones.js",
+ "js/modelpick.js",
+ "js/moredocs.js",
+ "js/oauth.js",
+ "js/office.js",
+ "js/olddoc.js",
+ "js/omml.js",
+ "js/onedrive.js",
+ "js/pages.js",
+ "js/palette_bar.js",
+ "js/palette_math.js",
+ "js/palette_science.js",
+ "js/pdf_common.js",
+ "js/pdfread.js",
+ "js/picturegen.js",
+ "js/picturemask.js",
+ "js/pictures.js",
+ "js/pipeline.js",
+ "js/pkce_oauth.js",
+ "js/print.js",
+ "js/projects.js",
+ "js/quick_actions.js",
+ "js/readaloud.js",
+ "js/runner.js",
+ "js/scibuttons.js",
+ "js/sciguide.js",
+ "js/scivoice.js",
+ "js/search.js",
+ "js/settings.js",
+ "js/settingsui.js",
+ "js/setup.js",
+ "js/setup_onboard.js",
+ "js/share.js",
+ "js/shortcuts.js",
+ "js/speech_text.js",
+ "js/spoken_punct.js",
+ "js/stats.js",
+ "js/storage.js",
+ "js/supersearch.js",
+ "js/sync.js",
+ "js/sync_reconcile.js",
+ "js/textjobs.js",
+ "js/tts_ai.js",
+ "js/update.js",
+ "js/util.js",
+ "js/vfs.js",
+ "js/viewers.js",
+ "js/voice_packs.js",
+ "js/wasm.js",
+ "js/words.js",
+ "js/workcheck.js",
+ "js/workcheck_ui.js",
+ "js/worksheet.js",
+ "js/write.js",
+ "js/write_bars.js",
+ "js/write_lock.js",
+ "js/zip.js",
+ "manifest.webmanifest",
+ "modes.json",
+ "themes.css",
+ "vendor/kalamo-core.wasm",
+ "vendor/kalamo-editor.js",
+ "vendor/katex/LICENSE",
+ "vendor/katex/fonts/KaTeX_AMS-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_AMS-Regular.woff",
+ "vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Caligraphic-Bold.ttf",
+ "vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff",
+ "vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff2",
+ "vendor/katex/fonts/KaTeX_Caligraphic-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Fraktur-Bold.ttf",
+ "vendor/katex/fonts/KaTeX_Fraktur-Bold.woff",
+ "vendor/katex/fonts/KaTeX_Fraktur-Bold.woff2",
+ "vendor/katex/fonts/KaTeX_Fraktur-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Fraktur-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Fraktur-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Main-Bold.ttf",
+ "vendor/katex/fonts/KaTeX_Main-Bold.woff",
+ "vendor/katex/fonts/KaTeX_Main-Bold.woff2",
+ "vendor/katex/fonts/KaTeX_Main-BoldItalic.ttf",
+ "vendor/katex/fonts/KaTeX_Main-BoldItalic.woff",
+ "vendor/katex/fonts/KaTeX_Main-BoldItalic.woff2",
+ "vendor/katex/fonts/KaTeX_Main-Italic.ttf",
+ "vendor/katex/fonts/KaTeX_Main-Italic.woff",
+ "vendor/katex/fonts/KaTeX_Main-Italic.woff2",
+ "vendor/katex/fonts/KaTeX_Main-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Main-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Main-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Math-BoldItalic.ttf",
+ "vendor/katex/fonts/KaTeX_Math-BoldItalic.woff",
+ "vendor/katex/fonts/KaTeX_Math-BoldItalic.woff2",
+ "vendor/katex/fonts/KaTeX_Math-Italic.ttf",
+ "vendor/katex/fonts/KaTeX_Math-Italic.woff",
+ "vendor/katex/fonts/KaTeX_Math-Italic.woff2",
+ "vendor/katex/fonts/KaTeX_SansSerif-Bold.ttf",
+ "vendor/katex/fonts/KaTeX_SansSerif-Bold.woff",
+ "vendor/katex/fonts/KaTeX_SansSerif-Bold.woff2",
+ "vendor/katex/fonts/KaTeX_SansSerif-Italic.ttf",
+ "vendor/katex/fonts/KaTeX_SansSerif-Italic.woff",
+ "vendor/katex/fonts/KaTeX_SansSerif-Italic.woff2",
+ "vendor/katex/fonts/KaTeX_SansSerif-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_SansSerif-Regular.woff",
+ "vendor/katex/fonts/KaTeX_SansSerif-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Script-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Script-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Script-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Size1-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Size1-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Size2-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Size2-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Size3-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Size3-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Size3-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Size4-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Size4-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Size4-Regular.woff2",
+ "vendor/katex/fonts/KaTeX_Typewriter-Regular.ttf",
+ "vendor/katex/fonts/KaTeX_Typewriter-Regular.woff",
+ "vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2",
+ "vendor/katex/katex.min.css",
+ "vendor/katex/katex.min.js",
+ "vendor/katex/mhchem.min.js",
+ "vendor/mermaid/LICENSE",
+ "vendor/mermaid/mermaid.min.js",
+ "vendor/pdfjs/LICENSE",
+ "vendor/pdfjs/cmaps/78-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/78-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/78-H.bcmap",
+ "vendor/pdfjs/cmaps/78-RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/78-RKSJ-V.bcmap",
+ "vendor/pdfjs/cmaps/78-V.bcmap",
+ "vendor/pdfjs/cmaps/78ms-RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/78ms-RKSJ-V.bcmap",
+ "vendor/pdfjs/cmaps/83pv-RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/90ms-RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/90ms-RKSJ-V.bcmap",
+ "vendor/pdfjs/cmaps/90msp-RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/90msp-RKSJ-V.bcmap",
+ "vendor/pdfjs/cmaps/90pv-RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/90pv-RKSJ-V.bcmap",
+ "vendor/pdfjs/cmaps/Add-H.bcmap",
+ "vendor/pdfjs/cmaps/Add-RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/Add-RKSJ-V.bcmap",
+ "vendor/pdfjs/cmaps/Add-V.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-CNS1-0.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-CNS1-1.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-CNS1-2.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-CNS1-3.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-CNS1-4.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-CNS1-5.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-CNS1-6.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-CNS1-UCS2.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-GB1-0.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-GB1-1.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-GB1-2.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-GB1-3.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-GB1-4.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-GB1-5.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-GB1-UCS2.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Japan1-0.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Japan1-1.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Japan1-2.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Japan1-3.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Japan1-4.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Japan1-5.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Japan1-6.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Japan1-UCS2.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Korea1-0.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Korea1-1.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Korea1-2.bcmap",
+ "vendor/pdfjs/cmaps/Adobe-Korea1-UCS2.bcmap",
+ "vendor/pdfjs/cmaps/B5-H.bcmap",
+ "vendor/pdfjs/cmaps/B5-V.bcmap",
+ "vendor/pdfjs/cmaps/B5pc-H.bcmap",
+ "vendor/pdfjs/cmaps/B5pc-V.bcmap",
+ "vendor/pdfjs/cmaps/CNS-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/CNS-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/CNS1-H.bcmap",
+ "vendor/pdfjs/cmaps/CNS1-V.bcmap",
+ "vendor/pdfjs/cmaps/CNS2-H.bcmap",
+ "vendor/pdfjs/cmaps/CNS2-V.bcmap",
+ "vendor/pdfjs/cmaps/ETHK-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/ETHK-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/ETen-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/ETen-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/ETenms-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/ETenms-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/Ext-H.bcmap",
+ "vendor/pdfjs/cmaps/Ext-RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/Ext-RKSJ-V.bcmap",
+ "vendor/pdfjs/cmaps/Ext-V.bcmap",
+ "vendor/pdfjs/cmaps/GB-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/GB-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/GB-H.bcmap",
+ "vendor/pdfjs/cmaps/GB-V.bcmap",
+ "vendor/pdfjs/cmaps/GBK-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/GBK-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/GBK2K-H.bcmap",
+ "vendor/pdfjs/cmaps/GBK2K-V.bcmap",
+ "vendor/pdfjs/cmaps/GBKp-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/GBKp-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/GBT-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/GBT-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/GBT-H.bcmap",
+ "vendor/pdfjs/cmaps/GBT-V.bcmap",
+ "vendor/pdfjs/cmaps/GBTpc-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/GBTpc-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/GBpc-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/GBpc-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/H.bcmap",
+ "vendor/pdfjs/cmaps/HKdla-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/HKdla-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/HKdlb-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/HKdlb-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/HKgccs-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/HKgccs-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/HKm314-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/HKm314-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/HKm471-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/HKm471-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/HKscs-B5-H.bcmap",
+ "vendor/pdfjs/cmaps/HKscs-B5-V.bcmap",
+ "vendor/pdfjs/cmaps/Hankaku.bcmap",
+ "vendor/pdfjs/cmaps/Hiragana.bcmap",
+ "vendor/pdfjs/cmaps/KSC-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/KSC-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/KSC-H.bcmap",
+ "vendor/pdfjs/cmaps/KSC-Johab-H.bcmap",
+ "vendor/pdfjs/cmaps/KSC-Johab-V.bcmap",
+ "vendor/pdfjs/cmaps/KSC-V.bcmap",
+ "vendor/pdfjs/cmaps/KSCms-UHC-H.bcmap",
+ "vendor/pdfjs/cmaps/KSCms-UHC-HW-H.bcmap",
+ "vendor/pdfjs/cmaps/KSCms-UHC-HW-V.bcmap",
+ "vendor/pdfjs/cmaps/KSCms-UHC-V.bcmap",
+ "vendor/pdfjs/cmaps/KSCpc-EUC-H.bcmap",
+ "vendor/pdfjs/cmaps/KSCpc-EUC-V.bcmap",
+ "vendor/pdfjs/cmaps/Katakana.bcmap",
+ "vendor/pdfjs/cmaps/LICENSE",
+ "vendor/pdfjs/cmaps/NWP-H.bcmap",
+ "vendor/pdfjs/cmaps/NWP-V.bcmap",
+ "vendor/pdfjs/cmaps/RKSJ-H.bcmap",
+ "vendor/pdfjs/cmaps/RKSJ-V.bcmap",
+ "vendor/pdfjs/cmaps/Roman.bcmap",
+ "vendor/pdfjs/cmaps/UniCNS-UCS2-H.bcmap",
+ "vendor/pdfjs/cmaps/UniCNS-UCS2-V.bcmap",
+ "vendor/pdfjs/cmaps/UniCNS-UTF16-H.bcmap",
+ "vendor/pdfjs/cmaps/UniCNS-UTF16-V.bcmap",
+ "vendor/pdfjs/cmaps/UniCNS-UTF32-H.bcmap",
+ "vendor/pdfjs/cmaps/UniCNS-UTF32-V.bcmap",
+ "vendor/pdfjs/cmaps/UniCNS-UTF8-H.bcmap",
+ "vendor/pdfjs/cmaps/UniCNS-UTF8-V.bcmap",
+ "vendor/pdfjs/cmaps/UniGB-UCS2-H.bcmap",
+ "vendor/pdfjs/cmaps/UniGB-UCS2-V.bcmap",
+ "vendor/pdfjs/cmaps/UniGB-UTF16-H.bcmap",
+ "vendor/pdfjs/cmaps/UniGB-UTF16-V.bcmap",
+ "vendor/pdfjs/cmaps/UniGB-UTF32-H.bcmap",
+ "vendor/pdfjs/cmaps/UniGB-UTF32-V.bcmap",
+ "vendor/pdfjs/cmaps/UniGB-UTF8-H.bcmap",
+ "vendor/pdfjs/cmaps/UniGB-UTF8-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UCS2-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UCS2-HW-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UCS2-HW-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UCS2-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UTF16-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UTF16-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UTF32-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UTF32-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UTF8-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS-UTF8-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS2004-UTF16-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS2004-UTF16-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS2004-UTF32-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS2004-UTF32-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS2004-UTF8-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJIS2004-UTF8-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJISPro-UCS2-HW-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJISPro-UCS2-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJISPro-UTF8-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJISX0213-UTF32-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJISX0213-UTF32-V.bcmap",
+ "vendor/pdfjs/cmaps/UniJISX02132004-UTF32-H.bcmap",
+ "vendor/pdfjs/cmaps/UniJISX02132004-UTF32-V.bcmap",
+ "vendor/pdfjs/cmaps/UniKS-UCS2-H.bcmap",
+ "vendor/pdfjs/cmaps/UniKS-UCS2-V.bcmap",
+ "vendor/pdfjs/cmaps/UniKS-UTF16-H.bcmap",
+ "vendor/pdfjs/cmaps/UniKS-UTF16-V.bcmap",
+ "vendor/pdfjs/cmaps/UniKS-UTF32-H.bcmap",
+ "vendor/pdfjs/cmaps/UniKS-UTF32-V.bcmap",
+ "vendor/pdfjs/cmaps/UniKS-UTF8-H.bcmap",
+ "vendor/pdfjs/cmaps/UniKS-UTF8-V.bcmap",
+ "vendor/pdfjs/cmaps/V.bcmap",
+ "vendor/pdfjs/cmaps/WP-Symbol.bcmap",
+ "vendor/pdfjs/pdf.min.mjs",
+ "vendor/pdfjs/pdf.worker.min.mjs",
+ "vendor/pdfjs/standard_fonts/FoxitDingbats.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitFixed.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitFixedBold.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitFixedBoldItalic.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitFixedItalic.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitSerif.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitSerifBold.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitSerifBoldItalic.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitSerifItalic.pfb",
+ "vendor/pdfjs/standard_fonts/FoxitSymbol.pfb",
+ "vendor/pdfjs/standard_fonts/LICENSE_FOXIT",
+ "vendor/pdfjs/standard_fonts/LICENSE_LIBERATION",
+ "vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf",
+ "vendor/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf",
+ "vendor/pdfjs/standard_fonts/LiberationSans-Italic.ttf",
+ "vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
+ "vendor/smiles-drawer/LICENSE.md",
+ "vendor/smiles-drawer/smiles-drawer.min.js"
+];
+// Excalidraw (/draw, /callout; lion): 8 MB, so not in the copy above (every update would fetch it again). It is kept in
+// its own cache the first time it is used and stays across app updates (only a new Excalidraw copy replaces it).
+const DRAW_CACHE = 'kalamo-draw-1ec43b977850';
+
+// cache: 'reload' = always fetch fresh from the server; otherwise the browser's own HTTP cache can hand an update
+// the previous version's files (a phone once kept a broken write.js that way).
+const fresh = (f) => new Request(f, { cache: 'reload' });
+self.addEventListener('install', (e) => {
+  // Always wait for explicit SKIP_WAITING from update.js (never race mid-session reloads).
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map(fresh))));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => (k.startsWith('kalamo-mobile-') && k !== CACHE) || (k.startsWith('kalamo-draw-') && k !== DRAW_CACHE)).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+// The phone (Android, low storage, "clear site data") can drop the offline copy while the app keeps running; then
+// the prompts, examples and a reload had nothing to come from (test round 17 Nov 2026). The app asks for a check at
+// every start: whatever is missing is fetched again (when there is a connection) and the answer says what is still
+// missing.
+let repairChain = Promise.resolve();
+async function doRepair() {
+  const c = await caches.open(CACHE);
+  const missing = [];
+  for (const f of FILES) { if (!(await c.match(f, { ignoreSearch: true }))) missing.push(f); }
+  const still = [];
+  for (const f of missing) { try { await c.add(fresh(f)); } catch (err) { still.push(f); } }
+  return { missing: missing.length, still: still.length };
+}
+function repair() {
+  const p = repairChain.then(() => doRepair(), () => doRepair());
+  repairChain = p;
+  return p;
+}
+self.addEventListener('message', (e) => {
+  if (!e.data) return;
+  if (e.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (e.data.type === 'REPAIR') e.waitUntil(repair().then((r) => e.source && e.source.postMessage({ type: 'REPAIRED', version: '1.13.69-dev-ed82cca5', id: e.data.id, ...r })));
+});
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin) return;     // OpenRouter, Google: always live
+  if (u.pathname.endsWith('/version.json') || u.pathname.endsWith('/allowlist.txt')) return;  // always live
+  if (u.pathname.includes('/vendor/excalidraw/')) {                             // the drawing tool: kept once it came
+    e.respondWith(caches.open(DRAW_CACHE).then(async (c) => {
+      const hit = await c.match(e.request, { ignoreSearch: true });
+      if (hit) return hit;
+      const r = await fetch(e.request);
+      if (r.ok) c.put(e.request, r.clone()).catch(() => {});
+      return r;
+    }).catch(() => Response.error()));
+    return;
+  }
+  const matchOwnCache = async (req) => {
+    const c = await caches.open(CACHE);
+    return c.match(req, { ignoreSearch: true });
+  };
+  if (IS_DEV) {
+    e.respondWith(fetch(e.request, { cache: 'no-store' }).then((r) => {
+      if (r.ok && FILES.some((f) => u.pathname.endsWith('/' + f.replace(/^\.\//, '')) || (f === './' && u.pathname.endsWith('/')))) {
+        const keep = r.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, keep)).catch(() => {});
+      }
+      return r;
+    }).catch(async () => {
+      const hit = await matchOwnCache(e.request);
+      if (hit) return hit;
+      if (e.request.mode === 'navigate') return (await matchOwnCache('./')) || (await matchOwnCache('./index.html')) || Response.error();
+      return Response.error();
+    }));
+    return;
+  }
+  e.respondWith(matchOwnCache(e.request).then((hit) => hit || fetch(e.request).then((r) => {
+    // not in the copy (it was dropped): keep what the server gives, so the copy fills itself again
+    if (r.ok && FILES.some((f) => u.pathname.endsWith('/' + f.replace(/^\.\//, '')) || (f === './' && u.pathname.endsWith('/')))) {
+      const keep = r.clone();
+      caches.open(CACHE).then((c) => c.put(e.request, keep)).catch(() => {});
+    }
+    return r;
+  }).catch(async () => {
+    // no connection and not in the copy: a page load gets the app itself; a file gets a plain error (never the
+    // app's page dressed up as ai-data.json)
+    if (e.request.mode === 'navigate') return (await matchOwnCache('./')) || (await matchOwnCache('./index.html')) || Response.error();
+    return Response.error();
+  })));
+});
